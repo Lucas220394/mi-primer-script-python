@@ -58,3 +58,42 @@ ejecucion:
 monte_carlo:
   simulaciones: 5000
   nivel_ruina: 0.5         # "arruinado" = perder el 50% de la cuenta
+
+# ============================================================================
+#  Estrategia 2: RANGO NY + TOMA DE LIQUIDEZ  (XAU/USD en M30)
+#  Se usa con:  python run.py nyrange
+# ============================================================================
+rango_ny:
+  simbolo: XAUUSD
+  preset_instrumento: XAUUSD
+  timeframe: M30
+
+  tz: America/Montevideo   # Uruguay = UTC-3 todo el año
+  range_start: "10:00"     # hora LOCAL de tz
+  range_end: "13:00"
+  sweep_end: "18:00"       # después de esta hora ya no se busca barrido
+
+  require_close_inside: true    # la vela del barrido debe volver DENTRO
+  require_candle_color: true    # roja arriba / verde abajo
+  max_signals_per_day: 1
+
+  min_range: 0.0           # ancho mínimo del rango en USD (0 = sin filtro)
+  max_range: 0.0
+  min_rr_b: 0.0            # descarta setups cuya B no llegue a este R:R
+
+  sl_buffer: 0.50          # USD más allá de la mecha del barrido
+  sl_buffer_atr: 0.0       # alternativa por ATR (se toma el mayor de los dos)
+
+  tp_a_mode: rr            # rr | mid_range | nearest
+  tp_a_rr: 1.2
+  max_hold_bars: 20        # 20 velas M30 = 10 horas
+  close_at_session_end: true
+
+ejecucion_ny:
+  equity0: 1000.0
+  risk_pct: 1.0            # riesgo TOTAL por señal (las DOS operaciones juntas)
+  split_risk: true         # true -> cada operación arriesga la mitad
+  max_risk_pct_hard: 5.0
+  slippage_entry: 0.05     # en precio (USD en el oro)
+  slippage_stop: 0.10
+  compounding: true

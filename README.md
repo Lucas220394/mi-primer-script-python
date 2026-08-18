@@ -61,6 +61,8 @@ Pine (v5):
   tamaño sugerido. Es el que usarás para operar.
 - **`mtf_zone_strategy.pine`** — misma lógica en formato *strategy*, para
   backtestear dentro de TradingView y contrastar contra el motor de Python.
+- **`ny_range_sweep.pine`** — la estrategia de rango NY: dibuja el rango, marca
+  los barridos válidos y avisa con los niveles exactos.
 
 Ambos piden los datos del HTF con `lookahead_off` y desplazados una vela, así
 que **no repintan**: sólo usan velas del HTF ya cerradas. Si un indicador de
@@ -69,7 +71,19 @@ repinta.
 
 ---
 
-## La estrategia
+## Estrategias incluidas
+
+**1. MTF-Zone** *(por defecto)* — zona en temporalidad alta, gatillo en la baja.
+Multi-instrumento. `python run.py backtest`
+
+**2. Rango NY + toma de liquidez** — rango 10:00-13:00 (Uruguay), barrido con
+filtro de color de vela, dos objetivos con el mismo stop. Pensada para XAU/USD
+en M30. `python run.py nyrange --detalle` ·
+[reglas y decisiones](docs/RANGO_NY.md)
+
+---
+
+## La estrategia MTF-Zone
 
 ```
    H4 / D1                            M15 / M5
@@ -143,8 +157,9 @@ forexbot/
   metrics.py      win rate, profit factor, esperanza R, drawdown, SQN, Monte Carlo
   optimize.py     grid search + walk-forward con veredicto de sobreajuste
   scanner.py      señales en vivo, formato de alerta, Telegram, diario
+  ny_range.py     estrategia rango NY: barrido, filtro de color, dos objetivos
 pinescript/       los dos scripts de TradingView
-docs/             ESTRATEGIA.md y GESTION_RIESGO.md
+docs/             ESTRATEGIA.md, GESTION_RIESGO.md y RANGO_NY.md
 run.py            CLI
 config.yaml       toda la parametrización
 ```
@@ -194,12 +209,15 @@ suerte con buena presentación.
 python -m unittest discover -s tests -v
 ```
 
-16 pruebas. La que más importa es `test_sin_lookahead`: genera las señales
+32 pruebas. La que más importa es `test_sin_lookahead`: genera las señales
 sobre el histórico completo y sobre el mismo histórico truncado a la mitad, y
 exige que coincidan **exactamente**. Si el motor mirase al futuro, no
 coincidirían. También se verifica la aritmética de salidas (50 % en 1R + 50 %
 en 3R = 2R exactos), la prioridad del stop cuando una vela toca stop y objetivo,
-y que una cuenta de 10 USD con lote 0,01 rechaza la operación.
+y que una cuenta de 10 USD con lote 0,01 rechaza la operación. La estrategia de
+rango NY tiene 16 pruebas propias con días construidos a mano: verifican el
+filtro de color, que un cierre fuera del rango no cuenta como barrido, y que la
+entrada es siempre en la apertura de la vela siguiente.
 
 ---
 

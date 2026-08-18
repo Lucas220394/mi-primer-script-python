@@ -10,3 +10,4 @@ data/*.csv
 .DS_Store
 .idea/
 .vscode/
+nyrange_trades.csv

@@ -69,10 +69,15 @@ la que te deja seguir operando el mes que viene.**
 
 ### Y el oro, el gas, NVDA…
 
-Con 10 USD, no. El ATR del oro en M15 ronda los 2-4 USD; un stop estructural
-son 5-8 USD, y el lote mínimo del oro (0,01 = 1 USD/pip) implica arriesgar
-50-80 USD. Cinco veces tu cuenta entera en una operación. El bot te lo dirá
-directamente: `NO OPERABLE`.
+Con 10 USD, no. El ATR del oro en M15 ronda los 2-4 USD y un stop estructural
+son 5-8 USD. Con el lote mínimo del oro (0,01 lotes = 1 oz, **1 USD por cada
+dólar que se mueve el oro**), ese stop arriesga **5-8 USD**: entre el 50 % y el
+80 % de tu cuenta en una sola operación. El bot te lo dirá directamente:
+`NO OPERABLE`.
+
+Para operar oro con un riesgo del 2 % y un stop de 5 USD necesitas unos
+**250 USD** de cuenta. Con las dos operaciones simultáneas de la estrategia de
+rango NY, unos **500 USD**.
 
 ---
 

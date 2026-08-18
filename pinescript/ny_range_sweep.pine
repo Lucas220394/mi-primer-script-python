@@ -1,0 +1,186 @@
+//@version=5
+// =============================================================================
+//  RANGO NY + TOMA DE LIQUIDEZ  ·  pensado para XAU/USD en M30
+//
+//  1. Marca el rango entre las 10:00 y las 13:00 (hora configurable, por
+//     defecto Uruguay UTC-3).
+//  2. Despues de esa hora busca la toma de liquidez: mecha fuera del rango y
+//     CIERRE otra vez dentro.
+//  3. Filtro de color: barrido del maximo -> vela ROJA (venta).
+//                      barrido del minimo -> vela VERDE (compra).
+//                      Si no, se descarta.
+//  4. Entrada en la apertura de la vela SIGUIENTE. Stop unos puntos mas alla
+//     de la mecha. Dos objetivos: A (R:R 1,2 o mitad del rango) y B (extremo
+//     opuesto del rango).
+//
+//  Todo se evalua con la vela M30 ya cerrada. Pon la alerta en
+//  "Any alert() function call" y frecuencia "Once Per Bar".
+// =============================================================================
+indicator("Rango NY + Toma de liquidez", overlay=true,
+          max_boxes_count=100, max_lines_count=200, max_labels_count=200)
+
+grpA = "1 · Horario"
+tzs      = input.string("America/Montevideo", "Zona horaria", group=grpA,
+                        tooltip="Uruguay no cambia de hora. Nueva York si: tu ventana " +
+                                "cae en 08-11 ET en invierno y 09-12 ET en verano.")
+rStartH  = input.int(10, "Rango · hora de inicio", minval=0, maxval=23, group=grpA)
+rStartM  = input.int(0,  "Rango · minuto de inicio", minval=0, maxval=59, group=grpA)
+rEndH    = input.int(13, "Rango · hora de fin", minval=0, maxval=23, group=grpA)
+rEndM    = input.int(0,  "Rango · minuto de fin", minval=0, maxval=59, group=grpA)
+sEndH    = input.int(18, "Dejar de buscar barrido a las", minval=0, maxval=23, group=grpA)
+
+grpB = "2 · Reglas"
+reqInside = input.bool(true,  "Exigir cierre dentro del rango", group=grpB)
+reqColor  = input.bool(true,  "Exigir color de vela (roja arriba / verde abajo)", group=grpB)
+oncePerDay= input.bool(true,  "Solo la primera senal del dia", group=grpB)
+minRange  = input.float(0.0,  "Ancho minimo del rango (0 = sin filtro)", step=0.5, group=grpB)
+maxRange  = input.float(0.0,  "Ancho maximo del rango (0 = sin filtro)", step=0.5, group=grpB)
+
+grpC = "3 · Riesgo y objetivos"
+slBuf    = input.float(0.50, "Colchon del stop (en precio)", step=0.05, group=grpC,
+                       tooltip="0,50 = 50 centavos de dolar en el oro")
+tpAMode  = input.string("R:R", "Objetivo A", options=["R:R", "Mitad del rango", "El mas cercano"], group=grpC)
+tpARR    = input.float(1.2, "R:R del objetivo A", step=0.1, group=grpC)
+riskUSD  = input.float(10.0, "Riesgo por operacion (USD)", step=1.0, group=grpC)
+
+grpD = "4 · Visual"
+showBox  = input.bool(true, "Dibujar el rango", group=grpD)
+showLvls = input.bool(true, "Dibujar entrada, stop y objetivos", group=grpD)
+
+// ----------------------------------------------------------------- horario
+hh = hour(time, tzs)
+mm = minute(time, tzs)
+tmin  = hh * 60 + mm
+rs    = rStartH * 60 + rStartM
+re    = rEndH * 60 + rEndM
+se    = sEndH * 60
+
+newDay  = ta.change(dayofmonth(time, tzs)) != 0
+inRange = tmin >= rs and tmin < re
+inHunt  = tmin >= re and tmin < se
+
+// ------------------------------------------------------------ estado diario
+var float rHigh = na
+var float rLow  = na
+var bool  done  = false
+var box   rBox  = na
+var line  midLn = na
+
+if newDay
+    rHigh := na
+    rLow  := na
+    done  := false
+
+if inRange
+    rHigh := na(rHigh) ? high : math.max(rHigh, high)
+    rLow  := na(rLow)  ? low  : math.min(rLow,  low)
+    if showBox
+        if na(rBox)
+            rBox := box.new(bar_index, rHigh, bar_index, rLow,
+                            bgcolor=color.new(color.blue, 88),
+                            border_color=color.new(color.blue, 40))
+        else
+            box.set_top(rBox, rHigh)
+            box.set_bottom(rBox, rLow)
+            box.set_right(rBox, bar_index)
+
+// al cerrar el rango, fija la caja y dibuja la mitad
+if not inRange and not na(rHigh) and not na(rBox) and box.get_right(rBox) < bar_index
+    box.set_right(rBox, bar_index)
+
+rWidth = na(rHigh) or na(rLow) ? na : rHigh - rLow
+rMid   = na(rWidth) ? na : (rHigh + rLow) / 2.0
+okWidth = na(rWidth) ? false :
+          (minRange <= 0 or rWidth >= minRange) and (maxRange <= 0 or rWidth <= maxRange)
+
+if inRange and showBox
+    if na(midLn)
+        midLn := line.new(bar_index, rMid, bar_index, rMid,
+                          color=color.new(color.blue, 50), style=line.style_dotted)
+    else
+        line.set_xy1(midLn, bar_index, rMid)
+        line.set_xy2(midLn, bar_index + 20, rMid)
+
+if newDay
+    rBox  := na
+    midLn := na
+
+// ------------------------------------------------------------ el barrido
+sweepUp = inHunt and okWidth and not na(rHigh) and (not done or not oncePerDay) and
+          high > rHigh and (not reqInside or close < rHigh) and (not reqColor or close < open)
+sweepDn = inHunt and okWidth and not na(rLow) and (not done or not oncePerDay) and
+          low < rLow and (not reqInside or close > rLow) and (not reqColor or close > open)
+
+// se guarda el plan y se ejecuta en la apertura de la vela siguiente
+var bool  pendShort = false
+var bool  pendLong  = false
+var float pSL = na
+var float pRH = na
+var float pRL = na
+var float pMid = na
+
+// ---------- vela siguiente: aqui se entra ----------
+if pendShort or pendLong
+    entry = open
+    sl    = pSL
+    risk  = math.abs(sl - entry)
+    if risk > 0
+        tpB   = pendShort ? pRL : pRH
+        tpRR  = pendShort ? entry - tpARR * risk : entry + tpARR * risk
+        tpA0  = tpAMode == "R:R" ? tpRR :
+                tpAMode == "Mitad del rango" ? pMid :
+                (pendShort ? math.max(tpRR, pMid) : math.min(tpRR, pMid))
+        // A nunca puede quedar mas lejos que B
+        tpA   = pendShort ? math.max(tpA0, tpB) : math.min(tpA0, tpB)
+        lots  = riskUSD / math.max(risk * 100.0, 0.0001)   // oro: 1 lote = 100 oz
+
+        if showLvls
+            col = pendShort ? color.red : color.teal
+            line.new(bar_index, entry, bar_index + 12, entry, color=col, width=2)
+            line.new(bar_index, sl,    bar_index + 12, sl,    color=color.maroon, style=line.style_dashed)
+            line.new(bar_index, tpA,   bar_index + 12, tpA,   color=color.olive)
+            line.new(bar_index, tpB,   bar_index + 12, tpB,   color=color.green)
+            label.new(bar_index, sl, (pendShort ? "VENTA" : "COMPRA") +
+                      "  SL " + str.tostring(sl, format.mintick) +
+                      "  A " + str.tostring(tpA, format.mintick) +
+                      "  B " + str.tostring(tpB, format.mintick),
+                      style=pendShort ? label.style_label_down : label.style_label_up,
+                      color=color.new(col, 20), textcolor=color.white, size=size.tiny)
+
+        alert((pendShort ? "VENTA " : "COMPRA ") + syminfo.ticker +
+              " | ENTRADA " + str.tostring(entry, format.mintick) +
+              " | SL " + str.tostring(sl, format.mintick) +
+              " (" + str.tostring(risk, "#.##") + ")" +
+              " | TP A " + str.tostring(tpA, format.mintick) +
+              " (R:R " + str.tostring(math.abs(tpA - entry) / risk, "#.##") + ")" +
+              " | TP B " + str.tostring(tpB, format.mintick) +
+              " (R:R " + str.tostring(math.abs(tpB - entry) / risk, "#.##") + ")" +
+              " | lotes ~" + str.tostring(lots, "#.###") +
+              " por operacion (riesgo " + str.tostring(riskUSD, "#.##") + " USD)",
+              alert.freq_once_per_bar)
+    pendShort := false
+    pendLong  := false
+
+// ---------- vela del barrido: se arma el plan ----------
+if barstate.isconfirmed and (sweepUp or sweepDn)
+    pendShort := sweepUp
+    pendLong  := sweepDn
+    pSL  := sweepUp ? high + slBuf : low - slBuf
+    pRH  := rHigh
+    pRL  := rLow
+    pMid := rMid
+    done := true
+    alert("AVISO: toma de liquidez en " + syminfo.ticker +
+          (sweepUp ? " (maximo del rango, vela roja)" : " (minimo del rango, vela verde)") +
+          ". Entrada en la apertura de la proxima vela. SL previsto " +
+          str.tostring(pSL, format.mintick), alert.freq_once_per_bar_close)
+
+plotshape(sweepUp, "Barrido del maximo", shape.triangledown, location.abovebar,
+          color.new(color.red, 0), size=size.tiny)
+plotshape(sweepDn, "Barrido del minimo", shape.triangleup, location.belowbar,
+          color.new(color.teal, 0), size=size.tiny)
+plot(inRange ? rHigh : na, "Maximo del rango", color=color.new(color.blue, 0),
+     style=plot.style_linebr, linewidth=2)
+plot(inRange ? rLow : na, "Minimo del rango", color=color.new(color.blue, 0),
+     style=plot.style_linebr, linewidth=2)
+bgcolor(inRange ? color.new(color.blue, 93) : na, title="Ventana del rango")

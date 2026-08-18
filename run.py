@@ -6,6 +6,7 @@
     python run.py scan                      # señales de las ultimas velas
     python run.py optimize                  # busqueda de parametros
     python run.py walkforward               # validacion honesta (dentro/fuera de muestra)
+    python run.py nyrange --detalle         # estrategia RANGO NY (XAUUSD M30)
     python run.py size --equity 10 --sl-pips 20    # calculadora de riesgo
 """
 from __future__ import annotations
@@ -23,6 +24,8 @@ from forexbot import indicators as I
 from forexbot import metrics as M
 from forexbot import scanner as SC
 from forexbot.backtest import ExecConfig, run_backtest
+from forexbot.ny_range import (NYExec, NYRangeParams, find_signals,
+                                por_operacion, run_ny_backtest)
 from forexbot.optimize import DEFAULT_GRID, grid_search, walk_forward
 from forexbot.risk import get_instrument, position_size
 from forexbot.strategy import MTFZoneStrategy, StrategyParams
@@ -160,6 +163,68 @@ def cmd_walkforward(cfg: Dict) -> int:
     return 0
 
 
+def _ny_params(cfg: Dict) -> NYRangeParams:
+    e = dict(cfg.get("rango_ny", {}))
+    valid = NYRangeParams.__dataclass_fields__.keys()
+    return NYRangeParams(**{k: v for k, v in e.items() if k in valid})
+
+
+def cmd_nyrange(cfg: Dict, args) -> int:
+    ny = cfg.get("rango_ny", {})
+    p = _ny_params(cfg)
+    e = dict(cfg.get("ejecucion_ny", {}))
+    ex = NYExec(**{k: v for k, v in e.items() if k in NYExec.__dataclass_fields__})
+    inst = get_instrument(ny.get("preset_instrumento", ny.get("simbolo", "XAUUSD")))
+
+    tf = ny.get("timeframe", "M30")
+    src = str(cfg.get("mercado", {}).get("fuente", "synthetic")).lower()
+    if src == "synthetic":
+        print("  [datos] serie SINTETICA de oro (sin conexion). Sirve para ver")
+        print("          que el motor funciona, NO para juzgar la estrategia.")
+        df = D.synthetic(n=20000, timeframe=tf, price0=2400.0, ann_vol=0.16)
+    elif src == "csv":
+        df = D.load_csv(cfg["mercado"]["csv"])
+    elif src == "yfinance":
+        df = D.load_yfinance(ny.get("simbolo_datos", "GC=F"),
+                             cfg["mercado"].get("intervalo", "30m"),
+                             cfg["mercado"].get("periodo", "60d"))
+    else:
+        df = D.load_mt5(ny.get("simbolo", "XAUUSD"), tf, 20000)
+
+    if tf.upper() != "M30":
+        df = D.resample(df, tf)
+    print(f"  [datos] {len(df)} velas {tf}   {df.index[0]}  ..  {df.index[-1]}")
+    print(f"  [rango] {p.range_start}-{p.range_end} ({p.tz}), barrido hasta {p.sweep_end}")
+
+    signals = find_signals(df, p, I.atr(df, 14))
+    print(f"  [señales] {len(signals)} barridos validos")
+    if not signals:
+        print("  Sin señales. Revisa el horario, la zona horaria o el historico.")
+        return 0
+
+    if args.detalle:
+        for s in signals[-10:]:
+            print(f"    {s.day} {s.side:<5} entrada {s.entry:.2f} | SL {s.sl:.2f} "
+                  f"| A {s.tp_a:.2f} (R:R {s.rr_a:.2f}) | B {s.tp_b:.2f} "
+                  f"(R:R {s.rr_b:.2f}) | rango {s.range_width:.2f}")
+
+    res = run_ny_backtest(df, signals, inst, p, ex)
+    t = res["trades"]
+    if t.empty:
+        print("  Ninguna señal resulto operable con el tamaño de cuenta configurado.")
+        return 0
+
+    print("\n  DESGLOSE POR OPERACION")
+    print(por_operacion(t).to_string(index=False))
+    print(M.report(M.summarize(t, res["equity_curve"], ex.equity0)))
+    if res["skipped_untradable"]:
+        print(f"  !! {res['skipped_untradable']} señales descartadas: el lote minimo")
+        print(f"     obligaba a pasar del {ex.max_risk_pct_hard}% de riesgo.")
+    t.to_csv("nyrange_trades.csv", index=False)
+    print("  Operaciones guardadas en nyrange_trades.csv")
+    return 0
+
+
 def cmd_size(args) -> int:
     inst = get_instrument(args.preset)
     entry = args.entry if args.entry else 1.10000
@@ -187,6 +252,9 @@ def main() -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("demo")
+    ny = sub.add_parser("nyrange")
+    ny.add_argument("--detalle", action="store_true",
+                    help="lista las ultimas señales una a una")
     sub.add_parser("backtest")
     sub.add_parser("optimize")
     sub.add_parser("walkforward")
@@ -220,6 +288,8 @@ def main() -> int:
         return cmd_optimize(cfg)
     if args.cmd == "walkforward":
         return cmd_walkforward(cfg)
+    if args.cmd == "nyrange":
+        return cmd_nyrange(cfg, args)
     return 1
 
 
