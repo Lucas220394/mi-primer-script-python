@@ -1,0 +1,11 @@
+# Núcleo (obligatorio)
+pandas>=2.0
+numpy>=1.24
+PyYAML>=6.0
+
+# Datos de mercado (opcionales, instala lo que uses)
+yfinance>=0.2.40        # forex, acciones, índices, materias primas, cripto
+requests>=2.31          # Binance / Twelve Data / alertas Telegram
+
+# Opcional: broker MetaTrader5 (solo Windows)
+# MetaTrader5>=5.0.45

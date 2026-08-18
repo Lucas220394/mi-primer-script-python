@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+backtest_trades.csv
+journal.jsonl
+data/*.csv
+!data/.gitkeep
+.DS_Store
+.idea/
+.vscode/

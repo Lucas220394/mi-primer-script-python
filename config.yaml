@@ -1,0 +1,60 @@
+# ============================================================================
+#  Configuracion del bot MTF-Zone
+#  Ajusta esto, no el codigo.
+# ============================================================================
+
+mercado:
+  # Fuente: synthetic | csv | yfinance | binance | mt5
+  fuente: synthetic
+  simbolo: EURUSD          # yfinance: EURUSD=X, GC=F (oro), CL=F (petroleo),
+                           # NG=F (gas), BTC-USD, NVDA, TSLA
+  preset_instrumento: EURUSD_NANO   # ver forexbot/risk.py -> PRESETS
+  csv: ""                  # ruta si fuente = csv
+  periodo: 60d             # yfinance
+  intervalo: 15m           # yfinance / binance
+
+estrategia:
+  htf: H4                  # temporalidad de ZONA (donde decides el sesgo)
+  ltf: M15                 # temporalidad de GATILLO (donde entras)
+  swing_left: 3
+  swing_right: 3
+  impulse_atr_mult: 1.2    # cuanto de impulsiva debe ser la vela de ruptura
+  use_fvg: true
+  max_zone_touches: 1      # 0 = solo zonas virgenes (menos señales, mejor calidad)
+  zone_max_age_bars: 120   # en velas HTF
+  zone_atr_max: 3.0
+  trigger_window: 20       # velas LTF para confirmar tras tocar la zona
+  require_choch: true
+  require_candle: true
+  atr_period: 14
+  min_atr_pct: 0.0002      # descarta mercados muertos
+  adx_min: 0.0             # 18-20 para evitar rangos (0 = desactivado)
+  ema_trend: 200           # filtro de tendencia en HTF (0 = desactivado)
+  sessions: [london, ny]   # horas UTC; [] = 24h
+  news_blackout: []        # ["2026-09-05T12:30:00Z"]  (NFP, CPI, FOMC...)
+  news_blackout_minutes: 30
+
+  # --- salidas ---
+  sl_buffer_atr: 0.5       # colchon detras del extremo de la reaccion
+  min_sl_atr: 1.0
+  max_sl_atr: 5.0
+  tp1_r: 1.0
+  tp2_r: 3.0
+  partial_at_tp1: 0.5      # cierra la mitad en 1R
+  breakeven_after_tp1: true
+  trail_atr: 0.0           # 2.0 = trailing de 2 ATR (mejor en tendencia)
+  max_hold_bars: 96        # 96 velas M15 = 1 dia
+
+ejecucion:
+  equity0: 10.0
+  risk_pct: 2.0            # % de la cuenta arriesgado por operacion
+  max_risk_pct_hard: 5.0   # tope duro: por encima, la operacion se descarta
+  slippage_pips_entry: 0.2
+  slippage_pips_stop: 0.5
+  swap_per_lot_per_night: 0.0
+  min_score: 0.0           # 60-70 = solo las mejores confluencias
+  compounding: true
+
+monte_carlo:
+  simulaciones: 5000
+  nivel_ruina: 0.5         # "arruinado" = perder el 50% de la cuenta
