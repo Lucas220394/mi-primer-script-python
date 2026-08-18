@@ -1,0 +1,178 @@
+//@version=5
+// =============================================================================
+//  MTF ZONE — INDICADOR CON ALERTAS
+//  Version ligera para operar en vivo: dibuja las zonas del HTF, marca el sesgo
+//  y avisa cuando aparece el setup completo. NO envia ordenes: te avisa y
+//  decides tu. Configura la alerta con "Any alert() function call".
+// =============================================================================
+indicator("MTF Zone · Alertas", overlay=true, max_boxes_count=60, max_labels_count=100)
+
+htfTF     = input.timeframe("240", "Temporalidad de ZONA (HTF)")
+pvLen     = input.int(3,  "Pivotes HTF")
+microLen  = input.int(2,  "Pivotes micro (grafico)")
+atrLen    = input.int(14, "ATR")
+trigWin   = input.int(20, "Velas para confirmar tras tocar zona")
+slBuffer  = input.float(0.5, "Colchon del stop (x ATR)", step=0.1)
+minSlAtr  = input.float(1.0, "Stop minimo (x ATR)", step=0.1)
+maxSlAtr  = input.float(5.0, "Stop maximo (x ATR)", step=0.5)
+rrTarget  = input.float(3.0, "Objetivo (R:R)", step=0.5)
+riskUSD   = input.float(0.20, "Riesgo por operacion (USD)", step=0.05)
+pipSize   = input.float(0.0001, "Tamano del pip", step=0.00001)
+useSess   = input.bool(true, "Solo sesion")
+sessSpec  = input.session("0700-2100", "Sesion")
+showZones = input.bool(true, "Dibujar zonas")
+
+f_htf() =>
+    ph  = ta.pivothigh(pvLen, pvLen)
+    pl  = ta.pivotlow(pvLen, pvLen)
+    a   = ta.atr(atrLen)
+    upG = low[1] > high[3]
+    dnG = high[1] < low[3]
+    zt  = upG ? low[1]  : dnG ? low[3]  : na
+    zb  = upG ? high[3] : dnG ? high[1] : na
+    zd  = upG ? 1 : dnG ? -1 : 0
+    [ph[1], pl[1], a[1], close[1], zt, zb, zd]
+
+[hPH, hPL, hATR, hClose, hZT, hZB, hZD] =
+     request.security(syminfo.tickerid, htfTF, f_htf(), lookahead=barmerge.lookahead_off)
+
+newHTF = ta.change(time(htfTF)) != 0
+
+var float lastHH = na
+var float lastLL = na
+var int   bias   = 0
+if newHTF
+    if not na(hPH)
+        lastHH := hPH
+    if not na(hPL)
+        lastLL := hPL
+    if not na(lastHH) and hClose > lastHH
+        bias   := 1
+        lastHH := na
+    else if not na(lastLL) and hClose < lastLL
+        bias   := -1
+        lastLL := na
+
+var float[] bT = array.new_float()
+var float[] bB = array.new_float()
+var float[] sT = array.new_float()
+var float[] sB = array.new_float()
+
+if newHTF and hZD != 0 and not na(hZT)
+    if hZD > 0
+        array.push(bT, hZT), array.push(bB, hZB)
+        if array.size(bT) > 12
+            array.shift(bT), array.shift(bB)
+    else
+        array.push(sT, hZT), array.push(sB, hZB)
+        if array.size(sT) > 12
+            array.shift(sT), array.shift(sB)
+    if showZones
+        c = hZD > 0 ? color.new(color.teal, 85) : color.new(color.red, 85)
+        box.new(bar_index, hZT, bar_index + 40, hZB, bgcolor=c, border_color=c)
+
+f_purge(aT, aB, isBull) =>
+    i = array.size(aT) - 1
+    while i >= 0
+        dead = isBull ? close < array.get(aB, i) : close > array.get(aT, i)
+        if dead
+            array.remove(aT, i), array.remove(aB, i)
+        i -= 1
+f_purge(bT, bB, true)
+f_purge(sT, sB, false)
+
+f_hit(aT, aB) =>
+    hit = false
+    zt = 0.0
+    zb = 0.0
+    if array.size(aT) > 0
+        for i = 0 to array.size(aT) - 1
+            t = array.get(aT, i)
+            b = array.get(aB, i)
+            if low <= t and high >= b and not hit
+                hit := true, zt := t, zb := b
+    [hit, zt, zb]
+
+[inBull, bzt, bzb] = f_hit(bT, bB)
+[inBear, szt, szb] = f_hit(sT, sB)
+
+atrC   = ta.atr(atrLen)
+inSess = not useSess or not na(time(timeframe.period, sessSpec))
+okCtx  = inSess and not na(atrC) and atrC > 0
+
+mPH = ta.pivothigh(microLen, microLen)
+mPL = ta.pivotlow(microLen, microLen)
+bullEng = close > open and close[1] < open[1] and close >= open[1] and open <= close[1]
+bearEng = close < open and close[1] > open[1] and close <= open[1] and open >= close[1]
+rngB = math.abs(close - open)
+lw = math.min(open, close) - low
+uw = high - math.max(open, close)
+bullPin = lw > 1.8 * rngB and lw > uw
+bearPin = uw > 1.8 * rngB and uw > lw
+
+var int   aLB = na
+var float aLE = na
+var float aLB2 = na
+var bool  aLC = false
+var float mH  = na
+var int   aSB = na
+var float aSE = na
+var float aST = na
+var bool  aSC = false
+var float mL  = na
+
+if okCtx and bias > 0 and inBull and na(aLB)
+    aLB := bar_index, aLE := low, aLB2 := bzb, aLC := false, mH := na
+if okCtx and bias < 0 and inBear and na(aSB)
+    aSB := bar_index, aSE := high, aST := szt, aSC := false, mL := na
+
+if not na(aLB)
+    aLE := math.min(aLE, low)
+    if bullEng or bullPin
+        aLC := true
+    if not na(mPH)
+        mH := mPH
+    if bar_index - aLB > trigWin or close < aLB2 - atrC
+        aLB := na
+if not na(aSB)
+    aSE := math.max(aSE, high)
+    if bearEng or bearPin
+        aSC := true
+    if not na(mPL)
+        mL := mPL
+    if bar_index - aSB > trigWin or close > aST + atrC
+        aSB := na
+
+slL  = math.min(aLE - slBuffer * atrC, close - minSlAtr * atrC)
+slS  = math.max(aSE + slBuffer * atrC, close + minSlAtr * atrC)
+rL   = close - slL
+rS   = slS - close
+buy  = okCtx and not na(aLB) and not na(mH) and close > mH and (aLC or bullEng or bullPin) and rL > 0 and rL <= maxSlAtr * atrC
+sell = okCtx and not na(aSB) and not na(mL) and close < mL and (aSC or bearEng or bearPin) and rS > 0 and rS <= maxSlAtr * atrC
+
+if buy
+    aLB := na
+if sell
+    aSB := na
+
+pipsL = rL / pipSize
+pipsS = rS / pipSize
+lotsL = riskUSD / math.max(pipsL * 10.0, 0.0001)   // 10 USD/pip por lote estandar
+lotsS = riskUSD / math.max(pipsS * 10.0, 0.0001)
+
+plotshape(buy,  "Compra", shape.labelup,   location.belowbar, color.new(color.teal,0), text="COMPRA", textcolor=color.white, size=size.tiny)
+plotshape(sell, "Venta",  shape.labeldown, location.abovebar, color.new(color.red,0),  text="VENTA",  textcolor=color.white, size=size.tiny)
+bgcolor(bias > 0 ? color.new(color.teal, 95) : bias < 0 ? color.new(color.red, 95) : na)
+
+if buy
+    alert("COMPRA " + syminfo.ticker + " @" + str.tostring(close, format.mintick) +
+          " | SL " + str.tostring(slL, format.mintick) +
+          " (" + str.tostring(pipsL, "#.#") + " pips)" +
+          " | TP " + str.tostring(close + rrTarget * rL, format.mintick) +
+          " | lotes ~" + str.tostring(lotsL, "#.###"), alert.freq_once_per_bar_close)
+if sell
+    alert("VENTA " + syminfo.ticker + " @" + str.tostring(close, format.mintick) +
+          " | SL " + str.tostring(slS, format.mintick) +
+          " (" + str.tostring(pipsS, "#.#") + " pips)" +
+          " | TP " + str.tostring(close - rrTarget * rS, format.mintick) +
+          " | lotes ~" + str.tostring(lotsS, "#.###"), alert.freq_once_per_bar_close)
